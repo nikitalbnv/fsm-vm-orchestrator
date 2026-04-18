@@ -1,0 +1,26 @@
+{
+  "cpu_overcommit_ratio": 2.0,
+  "hosts": [
+    {
+      "id": "host-a",
+      "cpu": 8,
+      "memory_mib": 16384,
+      "disk_gib": 500,
+      "schedulable": true
+    },
+    {
+      "id": "host-b",
+      "cpu": 8,
+      "memory_mib": 8192,
+      "disk_gib": 250,
+      "schedulable": true
+    },
+    {
+      "id": "host-c",
+      "cpu": 4,
+      "memory_mib": 4096,
+      "disk_gib": 100,
+      "schedulable": false
+    }
+  ]
+}
