@@ -31,6 +31,14 @@ const (
 	OperationStatusFailed    OperationStatus = "failed"
 )
 
+type OperationErrorCode string
+
+const (
+	OperationErrorNoFit   OperationErrorCode = "no_fit"
+	OperationErrorSystem  OperationErrorCode = "system_error"
+	OperationErrorUnknown OperationErrorCode = "unknown"
+)
+
 type Resources struct {
 	CPU       int `json:"cpu"`
 	MemoryMiB int `json:"memory_mib"`
@@ -52,16 +60,17 @@ type VM struct {
 }
 
 type Operation struct {
-	ID             string          `json:"id"`
-	VMID           string          `json:"vm_id"`
-	Kind           OperationKind   `json:"kind"`
-	Status         OperationStatus `json:"status"`
-	Phase          string          `json:"phase"`
-	FSMRunVersion  string          `json:"fsm_run_version"`
-	SelectedHostID string          `json:"selected_host_id"`
-	LastError      string          `json:"last_error"`
-	CreatedAt      time.Time       `json:"created_at"`
-	UpdatedAt      time.Time       `json:"updated_at"`
+	ID             string             `json:"id"`
+	VMID           string             `json:"vm_id"`
+	Kind           OperationKind      `json:"kind"`
+	Status         OperationStatus    `json:"status"`
+	Phase          string             `json:"phase"`
+	FSMRunVersion  string             `json:"fsm_run_version"`
+	SelectedHostID string             `json:"selected_host_id"`
+	ErrorCode      OperationErrorCode `json:"error_code"`
+	LastError      string             `json:"last_error"`
+	CreatedAt      time.Time          `json:"created_at"`
+	UpdatedAt      time.Time          `json:"updated_at"`
 }
 
 type Host struct {
@@ -70,4 +79,19 @@ type Host struct {
 	MemoryMiB   int    `json:"memory_mib"`
 	DiskGiB     int    `json:"disk_gib"`
 	Schedulable bool   `json:"schedulable"`
+}
+
+type ProviderState string
+
+const (
+	ProviderStateRunning ProviderState = "running"
+	ProviderStateStopped ProviderState = "stopped"
+	ProviderStateDeleted ProviderState = "deleted"
+)
+
+type ProviderMachine struct {
+	VMID      string        `json:"vm_id"`
+	HostID    string        `json:"host_id"`
+	State     ProviderState `json:"state"`
+	UpdatedAt time.Time     `json:"updated_at"`
 }

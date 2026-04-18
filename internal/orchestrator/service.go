@@ -89,6 +89,12 @@ func (s *Service) SetStopFunc(fn func(model.VM) error) {
 	}
 }
 
+func (s *Service) SetDeleteFunc(fn func(model.VM) error) {
+	if s.wf != nil {
+		s.wf.SetDeleteFunc(fn)
+	}
+}
+
 func makeOperationID(kind model.OperationKind, vmID string) string {
 	return fmt.Sprintf("%s-%s-%d", kind, vmID, time.Now().UnixNano())
 }

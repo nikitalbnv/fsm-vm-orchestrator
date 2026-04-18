@@ -30,6 +30,11 @@ func TestBoltStorePersistsAndReloadsVMsHostsAndOperations(t *testing.T) {
 		t.Fatalf("CreateOperation returned error: %v", err)
 	}
 
+	providerMachine := model.ProviderMachine{VMID: "vm-1", HostID: "host-a", State: model.ProviderStateRunning}
+	if err := db.UpsertProviderMachine(providerMachine); err != nil {
+		t.Fatalf("UpsertProviderMachine returned error: %v", err)
+	}
+
 	if err := db.Close(); err != nil {
 		t.Fatalf("Close returned error: %v", err)
 	}
@@ -62,6 +67,14 @@ func TestBoltStorePersistsAndReloadsVMsHostsAndOperations(t *testing.T) {
 	}
 	if len(ops) != 1 || ops[0].ID != "op-1" {
 		t.Fatalf("operations = %+v, want persisted op", ops)
+	}
+
+	loadedProvider, err := db.GetProviderMachine("vm-1")
+	if err != nil {
+		t.Fatalf("GetProviderMachine returned error: %v", err)
+	}
+	if loadedProvider.State != model.ProviderStateRunning || loadedProvider.HostID != "host-a" {
+		t.Fatalf("provider machine = %+v, want running on host-a", loadedProvider)
 	}
 }
 

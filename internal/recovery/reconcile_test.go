@@ -33,6 +33,29 @@ func TestReconcileMarksReservedStartInDoubtWithoutActiveFSM(t *testing.T) {
 	}
 }
 
+func TestReconcileCommitsRunningVMWhenProviderAlreadyRunning(t *testing.T) {
+	db := openRecoveryStore(t)
+	seedRecoveryVM(t, db, model.VM{ID: "vm-1", CPU: 2, MemoryMiB: 2048, DiskGiB: 20, State: model.VMStateCreated, AssignedHostID: "host-a", DiskHostID: "host-a", ReservedCPU: 2, ReservedMemoryMiB: 2048})
+	seedRecoveryOp(t, db, model.Operation{ID: "op-1", VMID: "vm-1", Kind: model.OperationKindStart, Status: model.OperationStatusRunning, Phase: "booted"})
+	seedRecoveryProviderMachine(t, db, model.ProviderMachine{VMID: "vm-1", HostID: "host-a", State: model.ProviderStateRunning})
+
+	err := Reconcile(context.Background(), db, func(context.Context, string) (fsm.ActiveSet, error) {
+		return fsm.ActiveSet{}, nil
+	})
+	if err != nil {
+		t.Fatalf("Reconcile returned error: %v", err)
+	}
+
+	vm, _ := db.GetVM("vm-1")
+	if vm.State != model.VMStateRunning || vm.AssignedHostID != "host-a" {
+		t.Fatalf("vm = %+v, want running with reservation preserved", vm)
+	}
+	op, _ := db.GetOperation("op-1")
+	if op.Status != model.OperationStatusSucceeded {
+		t.Fatalf("operation status = %s, want succeeded", op.Status)
+	}
+}
+
 func TestReconcileLeavesActiveFSMOperationUntouched(t *testing.T) {
 	db := openRecoveryStore(t)
 	seedRecoveryVM(t, db, model.VM{ID: "vm-1", CPU: 2, MemoryMiB: 2048, DiskGiB: 20, State: model.VMStateRunning, AssignedHostID: "host-a", ReservedCPU: 2, ReservedMemoryMiB: 2048})
@@ -76,7 +99,7 @@ func TestReconcileRequiresMatchingFSMRunVersion(t *testing.T) {
 func TestReconcileMarksOrphanedStopInDoubt(t *testing.T) {
 	db := openRecoveryStore(t)
 	seedRecoveryVM(t, db, model.VM{ID: "vm-1", CPU: 2, MemoryMiB: 2048, DiskGiB: 20, State: model.VMStateRunning, AssignedHostID: "host-a", ReservedCPU: 2, ReservedMemoryMiB: 2048})
-	seedRecoveryOp(t, db, model.Operation{ID: "op-1", VMID: "vm-1", Kind: model.OperationKindStop, Status: model.OperationStatusRunning, Phase: "stopping"})
+	seedRecoveryOp(t, db, model.Operation{ID: "op-1", VMID: "vm-1", Kind: model.OperationKindStop, Status: model.OperationStatusRunning, Phase: "stopped_remote"})
 
 	err := Reconcile(context.Background(), db, func(context.Context, string) (fsm.ActiveSet, error) {
 		return fsm.ActiveSet{}, nil
@@ -92,6 +115,74 @@ func TestReconcileMarksOrphanedStopInDoubt(t *testing.T) {
 	op, _ := db.GetOperation("op-1")
 	if op.Status != model.OperationStatusFailed {
 		t.Fatalf("operation status = %s, want failed", op.Status)
+	}
+}
+
+func TestReconcileLeavesRunningVMWhenStopNeverReachedProvider(t *testing.T) {
+	db := openRecoveryStore(t)
+	seedRecoveryVM(t, db, model.VM{ID: "vm-1", CPU: 2, MemoryMiB: 2048, DiskGiB: 20, State: model.VMStateRunning, AssignedHostID: "host-a", DiskHostID: "host-a", ReservedCPU: 2, ReservedMemoryMiB: 2048})
+	seedRecoveryOp(t, db, model.Operation{ID: "op-1", VMID: "vm-1", Kind: model.OperationKindStop, Status: model.OperationStatusRunning, Phase: "stopping"})
+
+	err := Reconcile(context.Background(), db, func(context.Context, string) (fsm.ActiveSet, error) {
+		return fsm.ActiveSet{}, nil
+	})
+	if err != nil {
+		t.Fatalf("Reconcile returned error: %v", err)
+	}
+
+	vm, _ := db.GetVM("vm-1")
+	if vm.State != model.VMStateRunning || vm.AssignedHostID != "host-a" {
+		t.Fatalf("vm = %+v, want still running because no provider-side stop persisted", vm)
+	}
+	op, _ := db.GetOperation("op-1")
+	if op.Status != model.OperationStatusFailed {
+		t.Fatalf("operation status = %s, want failed", op.Status)
+	}
+}
+
+func TestReconcileCommitsStoppedVMWhenProviderAlreadyStopped(t *testing.T) {
+	db := openRecoveryStore(t)
+	seedRecoveryVM(t, db, model.VM{ID: "vm-1", CPU: 2, MemoryMiB: 2048, DiskGiB: 20, State: model.VMStateRunning, AssignedHostID: "host-a", DiskHostID: "host-a", ReservedCPU: 2, ReservedMemoryMiB: 2048})
+	seedRecoveryOp(t, db, model.Operation{ID: "op-1", VMID: "vm-1", Kind: model.OperationKindStop, Status: model.OperationStatusRunning, Phase: "stopped_remote"})
+	seedRecoveryProviderMachine(t, db, model.ProviderMachine{VMID: "vm-1", HostID: "host-a", State: model.ProviderStateStopped})
+
+	err := Reconcile(context.Background(), db, func(context.Context, string) (fsm.ActiveSet, error) {
+		return fsm.ActiveSet{}, nil
+	})
+	if err != nil {
+		t.Fatalf("Reconcile returned error: %v", err)
+	}
+
+	vm, _ := db.GetVM("vm-1")
+	if vm.State != model.VMStateStopped || vm.AssignedHostID != "" || vm.ReservedCPU != 0 || vm.ReservedMemoryMiB != 0 {
+		t.Fatalf("vm = %+v, want stopped with reservation cleared", vm)
+	}
+	op, _ := db.GetOperation("op-1")
+	if op.Status != model.OperationStatusSucceeded {
+		t.Fatalf("operation status = %s, want succeeded", op.Status)
+	}
+}
+
+func TestReconcileCommitsTerminatedVMWhenProviderAlreadyDeleted(t *testing.T) {
+	db := openRecoveryStore(t)
+	seedRecoveryVM(t, db, model.VM{ID: "vm-1", CPU: 2, MemoryMiB: 2048, DiskGiB: 20, State: model.VMStateRunning, AssignedHostID: "host-a", DiskHostID: "host-a", ReservedCPU: 2, ReservedMemoryMiB: 2048})
+	seedRecoveryOp(t, db, model.Operation{ID: "op-1", VMID: "vm-1", Kind: model.OperationKindTerminate, Status: model.OperationStatusRunning, Phase: "delete_confirmed"})
+	seedRecoveryProviderMachine(t, db, model.ProviderMachine{VMID: "vm-1", HostID: "host-a", State: model.ProviderStateDeleted})
+
+	err := Reconcile(context.Background(), db, func(context.Context, string) (fsm.ActiveSet, error) {
+		return fsm.ActiveSet{}, nil
+	})
+	if err != nil {
+		t.Fatalf("Reconcile returned error: %v", err)
+	}
+
+	vm, _ := db.GetVM("vm-1")
+	if vm.State != model.VMStateTerminated || vm.AssignedHostID != "" || vm.DiskHostID != "" || vm.ReservedCPU != 0 || vm.ReservedMemoryMiB != 0 {
+		t.Fatalf("vm = %+v, want terminated with all reservations cleared", vm)
+	}
+	op, _ := db.GetOperation("op-1")
+	if op.Status != model.OperationStatusSucceeded {
+		t.Fatalf("operation status = %s, want succeeded", op.Status)
 	}
 }
 
@@ -116,6 +207,13 @@ func seedRecoveryOp(t *testing.T, db *store.BoltStore, op model.Operation) {
 	t.Helper()
 	if err := db.CreateOperation(op); err != nil {
 		t.Fatalf("CreateOperation returned error: %v", err)
+	}
+}
+
+func seedRecoveryProviderMachine(t *testing.T, db *store.BoltStore, machine model.ProviderMachine) {
+	t.Helper()
+	if err := db.UpsertProviderMachine(machine); err != nil {
+		t.Fatalf("UpsertProviderMachine returned error: %v", err)
 	}
 }
 

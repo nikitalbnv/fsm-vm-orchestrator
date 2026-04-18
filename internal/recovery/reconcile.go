@@ -2,6 +2,7 @@ package recovery
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -73,23 +74,11 @@ func reconcileOrphanedOperation(db *store.BoltStore, op model.Operation) error {
 
 	switch op.Kind {
 	case model.OperationKindStart:
-		if vm.HasActiveReservation() && vm.State != model.VMStateRunning {
-			vm.State = model.VMStateInDoubt
-			vm.UpdatedAt = time.Now().UTC()
-		}
-		op.LastError = "reconciled orphaned start operation"
+		return reconcileOrphanedStart(db, vm, op)
 	case model.OperationKindStop:
-		if vm.State == model.VMStateRunning || vm.State == model.VMStateInDoubt {
-			vm.State = model.VMStateInDoubt
-			vm.UpdatedAt = time.Now().UTC()
-		}
-		op.LastError = "reconciled orphaned stop operation"
+		return reconcileOrphanedStop(db, vm, op)
 	case model.OperationKindTerminate:
-		if vm.State == model.VMStateRunning || vm.State == model.VMStateInDoubt || vm.HasActiveReservation() {
-			vm.State = model.VMStateInDoubt
-			vm.UpdatedAt = time.Now().UTC()
-		}
-		op.LastError = "reconciled orphaned terminate operation"
+		return reconcileOrphanedTerminate(db, vm, op)
 	case model.OperationKindCreate:
 		op.LastError = "reconciled orphaned create operation"
 	default:
@@ -98,6 +87,104 @@ func reconcileOrphanedOperation(db *store.BoltStore, op model.Operation) error {
 
 	op.Status = model.OperationStatusFailed
 	op.UpdatedAt = time.Now().UTC()
+	if vm.UpdatedAt.IsZero() {
+		return db.UpdateOperation(op)
+	}
+	return db.UpdateVMAndOperation(vm, op)
+}
+
+func reconcileOrphanedStop(db *store.BoltStore, vm model.VM, op model.Operation) error {
+	now := time.Now().UTC()
+	machine, err := db.GetProviderMachine(op.VMID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+
+	if err == nil && op.Phase == "stopped_remote" && machine.State == model.ProviderStateStopped {
+		vm.State = model.VMStateStopped
+		vm.AssignedHostID = ""
+		vm.ReservedCPU = 0
+		vm.ReservedMemoryMiB = 0
+		vm.UpdatedAt = now
+		op.Status = model.OperationStatusSucceeded
+		op.Phase = "commit_stopped"
+		op.LastError = ""
+		op.SelectedHostID = ""
+		op.UpdatedAt = now
+		return db.UpdateVMAndOperation(vm, op)
+	}
+
+	op.Status = model.OperationStatusFailed
+	op.LastError = "reconciled orphaned stop operation"
+	op.UpdatedAt = now
+	if op.Phase == "stopped_remote" {
+		vm.State = model.VMStateInDoubt
+		vm.UpdatedAt = now
+		return db.UpdateVMAndOperation(vm, op)
+	}
+	return db.UpdateOperation(op)
+}
+
+func reconcileOrphanedStart(db *store.BoltStore, vm model.VM, op model.Operation) error {
+	now := time.Now().UTC()
+	machine, err := db.GetProviderMachine(op.VMID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+
+	if err == nil && op.Phase == "booted" && machine.State == model.ProviderStateRunning {
+		vm.State = model.VMStateRunning
+		vm.UpdatedAt = now
+		op.Status = model.OperationStatusSucceeded
+		op.Phase = "commit_running"
+		op.LastError = ""
+		op.ErrorCode = ""
+		op.UpdatedAt = now
+		return db.UpdateVMAndOperation(vm, op)
+	}
+
+	if vm.HasActiveReservation() && vm.State != model.VMStateRunning {
+		vm.State = model.VMStateInDoubt
+		vm.UpdatedAt = now
+	}
+	op.Status = model.OperationStatusFailed
+	op.LastError = "reconciled orphaned start operation"
+	op.UpdatedAt = now
+	if vm.UpdatedAt.IsZero() {
+		return db.UpdateOperation(op)
+	}
+	return db.UpdateVMAndOperation(vm, op)
+}
+
+func reconcileOrphanedTerminate(db *store.BoltStore, vm model.VM, op model.Operation) error {
+	now := time.Now().UTC()
+	machine, err := db.GetProviderMachine(op.VMID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+
+	if err == nil && op.Phase == "delete_confirmed" && machine.State == model.ProviderStateDeleted {
+		vm.State = model.VMStateTerminated
+		vm.AssignedHostID = ""
+		vm.DiskHostID = ""
+		vm.ReservedCPU = 0
+		vm.ReservedMemoryMiB = 0
+		vm.UpdatedAt = now
+		op.Status = model.OperationStatusSucceeded
+		op.Phase = "commit_terminated"
+		op.LastError = ""
+		op.SelectedHostID = ""
+		op.UpdatedAt = now
+		return db.UpdateVMAndOperation(vm, op)
+	}
+
+	if vm.State == model.VMStateRunning || vm.State == model.VMStateInDoubt || vm.HasActiveReservation() {
+		vm.State = model.VMStateInDoubt
+		vm.UpdatedAt = now
+	}
+	op.Status = model.OperationStatusFailed
+	op.LastError = "reconciled orphaned terminate operation"
+	op.UpdatedAt = now
 	if vm.UpdatedAt.IsZero() {
 		return db.UpdateOperation(op)
 	}

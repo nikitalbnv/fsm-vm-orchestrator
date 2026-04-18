@@ -27,6 +27,7 @@ type StartReservationResult struct {
 var (
 	bucketHosts      = []byte("hosts")
 	bucketVMs        = []byte("vms")
+	bucketProvider   = []byte("provider_machines")
 	bucketOperations = []byte("operations")
 	bucketMetadata   = []byte("metadata")
 	bucketActiveOps  = []byte("active_ops")
@@ -58,7 +59,7 @@ func Open(path string) (*BoltStore, error) {
 
 func (s *BoltStore) init() error {
 	return s.db.Update(func(tx *bbolt.Tx) error {
-		for _, bucket := range [][]byte{bucketHosts, bucketVMs, bucketOperations, bucketMetadata, bucketActiveOps} {
+		for _, bucket := range [][]byte{bucketHosts, bucketVMs, bucketProvider, bucketOperations, bucketMetadata, bucketActiveOps} {
 			if _, err := tx.CreateBucketIfNotExists(bucket); err != nil {
 				return fmt.Errorf("create bucket %s: %w", string(bucket), err)
 			}
@@ -87,6 +88,14 @@ func (s *BoltStore) ListHosts() ([]model.Host, error) {
 
 func (s *BoltStore) CreateVM(vm model.VM) error {
 	return s.WithTx(func(tx Tx) error { return tx.CreateVM(vm) })
+}
+
+func (s *BoltStore) UpsertProviderMachine(machine model.ProviderMachine) error {
+	return s.WithTx(func(tx Tx) error { return tx.UpsertProviderMachine(machine) })
+}
+
+func (s *BoltStore) GetProviderMachine(vmID string) (model.ProviderMachine, error) {
+	return getOne[model.ProviderMachine](s.db, bucketProvider, vmID)
 }
 
 func (s *BoltStore) UpdateVM(vm model.VM) error {
@@ -236,6 +245,7 @@ func (s *BoltStore) ScheduleAndReserveStart(opID string) (StartReservationResult
 		if !placement.Ok {
 			op.Status = model.OperationStatusFailed
 			op.Phase = "scheduling"
+			op.ErrorCode = model.OperationErrorNoFit
 			op.LastError = placement.Reason
 			op.SelectedHostID = ""
 			op.UpdatedAt = now
@@ -257,6 +267,7 @@ func (s *BoltStore) ScheduleAndReserveStart(opID string) (StartReservationResult
 		vm.UpdatedAt = now
 		op.Status = model.OperationStatusRunning
 		op.Phase = "reserve_and_boot"
+		op.ErrorCode = ""
 		op.LastError = ""
 		op.SelectedHostID = placement.Host.ID
 		op.UpdatedAt = now
@@ -296,6 +307,10 @@ func (tx *boltTx) ListHosts() ([]model.Host, error) {
 
 func (tx *boltTx) ListVMs() ([]model.VM, error) {
 	return listBucketTx[model.VM](tx.tx, bucketVMs)
+}
+
+func (tx *boltTx) UpsertProviderMachine(machine model.ProviderMachine) error {
+	return putJSON(tx.tx.Bucket(bucketProvider), machine.VMID, machine)
 }
 
 func (tx *boltTx) CreateVM(vm model.VM) error {

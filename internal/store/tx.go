@@ -7,6 +7,7 @@ type Tx interface {
 	DeleteHost(id string) error
 	ListHosts() ([]model.Host, error)
 	ListVMs() ([]model.VM, error)
+	UpsertProviderMachine(machine model.ProviderMachine) error
 	CreateVM(vm model.VM) error
 	UpdateVM(vm model.VM) error
 	CreateOperation(op model.Operation) error

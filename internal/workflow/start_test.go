@@ -44,6 +44,9 @@ func TestStartWorkflowNoFitFailsOperationWithoutChangingVMState(t *testing.T) {
 	if op.Status != model.OperationStatusFailed {
 		t.Fatalf("operation status = %s, want failed", op.Status)
 	}
+	if op.ErrorCode != model.OperationErrorNoFit {
+		t.Fatalf("operation error code = %s, want %s", op.ErrorCode, model.OperationErrorNoFit)
+	}
 
 	vm, getErr := svc.GetVM("vm-1")
 	if getErr != nil {
@@ -51,6 +54,22 @@ func TestStartWorkflowNoFitFailsOperationWithoutChangingVMState(t *testing.T) {
 	}
 	if vm.State != model.VMStateCreated {
 		t.Fatalf("vm state = %s, want created", vm.State)
+	}
+}
+
+func TestStartWorkflowDistinguishesSchedulingSystemErrorFromNoFit(t *testing.T) {
+	svc := openWorkflowService(t)
+	createVMForStart(t, svc, "vm-1")
+
+	op, err := svc.StartVM("vm-1")
+	if err == nil {
+		t.Fatal("StartVM should fail when scheduler metadata is missing")
+	}
+	if op.Status != model.OperationStatusFailed {
+		t.Fatalf("operation status = %s, want failed", op.Status)
+	}
+	if op.ErrorCode != model.OperationErrorSystem {
+		t.Fatalf("operation error code = %s, want %s", op.ErrorCode, model.OperationErrorSystem)
 	}
 }
 

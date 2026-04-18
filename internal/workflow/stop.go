@@ -24,6 +24,7 @@ type StopResponse struct{}
 func (e *Engine) registerStop(ctx context.Context) error {
 	start, resume, err := fsm.Register[StopRequest, StopResponse](e.fsm, "stop").
 		Start("stopping", e.stopping).
+		To("stopped_remote", e.stoppedRemote).
 		To("commit_stopped", e.commitStopped).
 		End("complete").
 		Build(ctx)
@@ -76,8 +77,21 @@ func (e *Engine) stopping(ctx context.Context, req *fsm.Request[StopRequest, Sto
 			if err := updateOperationPhase(e.store, req.Msg.OperationID, model.OperationStatusFailed, "stopping", req.Msg.Failure, vm.AssignedHostID); err != nil {
 				return nil, err
 			}
+			return fsm.NewResponse(&StopResponse{}), nil
 		}
 	}
+	if err := e.prov.Stop(vm); err != nil {
+		return nil, err
+	}
+	if err := updateOperationPhase(e.store, req.Msg.OperationID, model.OperationStatusRunning, "stopped_remote", "", vm.AssignedHostID); err != nil {
+		return nil, err
+	}
+	return fsm.NewResponse(&StopResponse{}), nil
+}
+
+func (e *Engine) stoppedRemote(ctx context.Context, req *fsm.Request[StopRequest, StopResponse]) (*fsm.Response[StopResponse], error) {
+	_ = ctx
+	_ = req
 	return fsm.NewResponse(&StopResponse{}), nil
 }
 

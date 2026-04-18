@@ -24,6 +24,7 @@ type TerminateResponse struct{}
 func (e *Engine) registerTerminate(ctx context.Context) error {
 	start, resume, err := fsm.Register[TerminateRequest, TerminateResponse](e.fsm, "terminate").
 		Start("cleanup_active", e.cleanupActiveForTerminate).
+		To("delete_confirmed", e.deleteConfirmed).
 		To("commit_terminated", e.commitTerminated).
 		End("complete").
 		Build(ctx)
@@ -77,9 +78,40 @@ func (e *Engine) cleanupActiveForTerminate(ctx context.Context, req *fsm.Request
 			if err := updateOperationPhase(e.store, req.Msg.OperationID, model.OperationStatusFailed, "cleanup_active", req.Msg.Failure, vm.AssignedHostID); err != nil {
 				return nil, err
 			}
+			return fsm.NewResponse(&TerminateResponse{}), nil
 		}
 	}
+	if vm.State == model.VMStateRunning {
+		if err := e.prov.Stop(vm); err != nil {
+			return nil, err
+		}
+		if err := updateOperationPhase(e.store, req.Msg.OperationID, model.OperationStatusRunning, "stop_confirmed", "", vm.AssignedHostID); err != nil {
+			return nil, err
+		}
+	}
+	if e.deleteFunc != nil {
+		if err := e.deleteFunc(vm); err != nil {
+			req.Msg.Failed = true
+			req.Msg.Failure = err.Error()
+			if err := updateOperationPhase(e.store, req.Msg.OperationID, model.OperationStatusFailed, "cleanup_active", req.Msg.Failure, vm.AssignedHostID); err != nil {
+				return nil, err
+			}
+			return fsm.NewResponse(&TerminateResponse{}), nil
+		}
+	}
+	if err := e.prov.Delete(vm); err != nil {
+		return nil, err
+	}
+	if err := updateOperationPhase(e.store, req.Msg.OperationID, model.OperationStatusRunning, "delete_confirmed", "", vm.AssignedHostID); err != nil {
+		return nil, err
+	}
 
+	return fsm.NewResponse(&TerminateResponse{}), nil
+}
+
+func (e *Engine) deleteConfirmed(ctx context.Context, req *fsm.Request[TerminateRequest, TerminateResponse]) (*fsm.Response[TerminateResponse], error) {
+	_ = ctx
+	_ = req
 	return fsm.NewResponse(&TerminateResponse{}), nil
 }
 

@@ -2,6 +2,7 @@ package workflow_test
 
 import (
 	"errors"
+	"path/filepath"
 	"testing"
 
 	"github.com/nikitalbnv/fsm-vm-orchestrator/internal/config"
@@ -30,6 +31,29 @@ func TestStopWorkflowClearsAssignmentAndReservations(t *testing.T) {
 	}
 	if vm.State != model.VMStateStopped || vm.AssignedHostID != "" || vm.ReservedCPU != 0 || vm.ReservedMemoryMiB != 0 {
 		t.Fatalf("vm = %+v, want stopped without reservation", vm)
+	}
+}
+
+func TestStopWorkflowPersistsProviderStoppedCheckpoint(t *testing.T) {
+	dir := t.TempDir()
+	db := openWorkflowStore(t, filepath.Join(dir, "orchestrator.db"))
+	svc := openWorkflowServiceOnStore(t, db, filepath.Join(dir, "fsm"))
+	seedHosts(t, svc, config.FleetConfig{CPUOvercommitRatio: 1.0, Hosts: []config.HostConfig{{ID: "host-a", CPU: 8, MemoryMiB: 8192, DiskGiB: 100, Schedulable: true}}})
+	createVMForStart(t, svc, "vm-1")
+	if _, err := svc.StartVM("vm-1"); err != nil {
+		t.Fatalf("StartVM returned error: %v", err)
+	}
+
+	if _, err := svc.StopVM("vm-1"); err != nil {
+		t.Fatalf("StopVM returned error: %v", err)
+	}
+
+	machine, err := db.GetProviderMachine("vm-1")
+	if err != nil {
+		t.Fatalf("GetProviderMachine returned error: %v", err)
+	}
+	if machine.State != model.ProviderStateStopped {
+		t.Fatalf("provider machine = %+v, want stopped", machine)
 	}
 }
 

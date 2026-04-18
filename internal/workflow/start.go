@@ -70,7 +70,17 @@ func (e *Engine) scheduling(ctx context.Context, req *fsm.Request[StartRequest, 
 	if err != nil {
 		req.Msg.NoFit = true
 		req.Msg.Failure = err.Error()
-		if updateErr := updateOperationPhase(e.store, req.Msg.OperationID, model.OperationStatusFailed, "scheduling", req.Msg.Failure, ""); updateErr != nil {
+		op, getErr := e.store.GetOperation(req.Msg.OperationID)
+		if getErr != nil {
+			return nil, getErr
+		}
+		op.Status = model.OperationStatusFailed
+		op.Phase = "scheduling"
+		op.ErrorCode = model.OperationErrorSystem
+		op.LastError = req.Msg.Failure
+		op.SelectedHostID = ""
+		op.UpdatedAt = time.Now().UTC()
+		if updateErr := e.store.UpdateOperation(op); updateErr != nil {
 			return nil, updateErr
 		}
 		return fsm.NewResponse(&StartResponse{}), nil
@@ -109,6 +119,9 @@ func (e *Engine) reserveAndBoot(ctx context.Context, req *fsm.Request[StartReque
 			return fsm.NewResponse(&StartResponse{}), nil
 		}
 	}
+	if err := e.prov.EnsureRunning(vm); err != nil {
+		return nil, err
+	}
 	if err := updateOperationPhase(e.store, req.Msg.OperationID, model.OperationStatusRunning, "booted", "", req.Msg.SelectedHostID); err != nil {
 		return nil, err
 	}
@@ -134,6 +147,7 @@ func (e *Engine) commitRunning(ctx context.Context, req *fsm.Request[StartReques
 	vm.UpdatedAt = time.Now().UTC()
 	op.Status = model.OperationStatusSucceeded
 	op.Phase = "commit_running"
+	op.ErrorCode = ""
 	op.LastError = ""
 	op.SelectedHostID = req.Msg.SelectedHostID
 	op.UpdatedAt = vm.UpdatedAt
@@ -164,6 +178,7 @@ func (e *Engine) cleanupFailedStart(ctx context.Context, req *fsm.Request[StartR
 	vm.UpdatedAt = time.Now().UTC()
 	op.Status = model.OperationStatusFailed
 	op.Phase = "cleanup_failed_start"
+	op.ErrorCode = model.OperationErrorUnknown
 	op.LastError = req.Msg.Failure
 	op.SelectedHostID = ""
 	op.UpdatedAt = vm.UpdatedAt

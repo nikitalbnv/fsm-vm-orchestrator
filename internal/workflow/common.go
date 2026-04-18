@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/nikitalbnv/fsm-vm-orchestrator/internal/model"
+	"github.com/nikitalbnv/fsm-vm-orchestrator/internal/provider"
 	"github.com/nikitalbnv/fsm-vm-orchestrator/internal/store"
 	"github.com/sirupsen/logrus"
 	"github.com/superfly/fsm"
@@ -15,6 +16,7 @@ import (
 type Engine struct {
 	store *store.BoltStore
 	fsm   *fsm.Manager
+	prov  *provider.DurableProvider
 
 	createStart     fsm.Start[CreateRequest, CreateResponse]
 	startStart      fsm.Start[StartRequest, StartResponse]
@@ -25,8 +27,9 @@ type Engine struct {
 	stopResume      fsm.Resume
 	terminateResume fsm.Resume
 
-	bootFunc func(model.VM) error
-	stopFunc func(model.VM) error
+	bootFunc   func(model.VM) error
+	stopFunc   func(model.VM) error
+	deleteFunc func(model.VM) error
 }
 
 type CreateRequest struct {
@@ -50,7 +53,7 @@ func NewEngine(dataDir string, db *store.BoltStore) (*Engine, error) {
 		return nil, fmt.Errorf("create fsm manager: %w", err)
 	}
 
-	engine := &Engine{store: db, fsm: manager}
+	engine := &Engine{store: db, fsm: manager, prov: provider.New(db)}
 	if err := engine.registerCreate(context.Background()); err != nil {
 		manager.Shutdown(time.Second)
 		return nil, err
@@ -80,6 +83,10 @@ func (e *Engine) SetBootFunc(fn func(model.VM) error) {
 
 func (e *Engine) SetStopFunc(fn func(model.VM) error) {
 	e.stopFunc = fn
+}
+
+func (e *Engine) SetDeleteFunc(fn func(model.VM) error) {
+	e.deleteFunc = fn
 }
 
 func (e *Engine) ResumeAll(ctx context.Context) error {
