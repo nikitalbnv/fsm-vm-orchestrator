@@ -1,6 +1,6 @@
 # Implementation Guide
 
-This document explains how the VM orchestrator is structured after the rubric-alignment rewrite.
+This document explains how the VM orchestrator is structured today.
 
 ## Design Shape
 

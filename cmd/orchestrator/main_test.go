@@ -72,6 +72,9 @@ func TestRunCLIListsImportedHosts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("runCLI returned error: %v, stderr=%s", err, stderr.String())
 	}
+	if stderr.Len() != 0 {
+		t.Fatalf("stderr = %q, want empty stderr on success", stderr.String())
+	}
 	if !strings.Contains(stdout.String(), "host-a") {
 		t.Fatalf("stdout = %q, want host-a", stdout.String())
 	}
@@ -90,6 +93,9 @@ func TestRunCLIRunsVMLifecycle(t *testing.T) {
 		stderr := &bytes.Buffer{}
 		if err := runCLI(args, "/tmp/home", stdout, stderr); err != nil {
 			t.Fatalf("runCLI(%v) returned error: %v, stderr=%s", args, err, stderr.String())
+		}
+		if stderr.Len() != 0 {
+			t.Fatalf("runCLI(%v) stderr = %q, want empty stderr on success", args, stderr.String())
 		}
 		if args[2] == "vm" && args[3] == "list" {
 			if !strings.Contains(stdout.String(), "vm-1") || !strings.Contains(stdout.String(), "running") {
