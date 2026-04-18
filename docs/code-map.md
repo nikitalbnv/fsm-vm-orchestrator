@@ -28,6 +28,12 @@ This is a quick guide to where the important logic lives.
 - `internal/store/store.go`
   - shared store errors
 
+## Provider model
+
+- `internal/provider/provider.go`
+  - durable fake provider state backed by BoltDB
+  - external machine truth used during recovery
+
 ## Config loading
 
 - `internal/config/hosts.go`
@@ -62,16 +68,19 @@ This is a quick guide to where the important logic lives.
   - create workflow
 - `internal/workflow/start.go`
   - start workflow and placement transition
+  - provider-backed `booted` checkpoint
 - `internal/workflow/stop.go`
   - stop workflow
+  - `stopped_remote` checkpoint
 - `internal/workflow/terminate.go`
   - terminate workflow
+  - `stop_confirmed` and `delete_confirmed` checkpoints
 
 ## Recovery
 
 - `internal/recovery/reconcile.go`
   - orphaned operation reconciliation
-  - reserved-but-not-running cleanup for abandoned starts
+  - provider-backed convergence for abandoned starts, stops, and terminates
 
 ## Tests to read first
 
